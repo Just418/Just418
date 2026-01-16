@@ -1,0 +1,48 @@
+name: Build Windows EXE
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.9'
+
+    - name: Install dependencies
+      run: |
+        cd Tools
+        pip install -r requirements-build.txt
+
+    - name: Build GUI version
+      run: |
+        cd Tools
+        pyinstaller --name=DeltaE00_Evaluator --windowed --onefile --clean --noconfirm delta_e_2000_gui.py
+
+    - name: Build CLI version
+      run: |
+        cd Tools
+        pyinstaller --name=delta_e_2000_evaluator_cli --console --onefile --clean --noconfirm delta_e_2000_evaluator.py
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v3
+      with:
+        name: DeltaE00_Evaluator_Windows
+        path: Tools/dist/*.exe
+
+    - name: Create Release
+      if: startsWith(github.ref, 'refs/tags/')
+      uses: softprops/action-gh-release@v1
+      with:
+        files: Tools/dist/*.exe
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
