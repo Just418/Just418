@@ -12,7 +12,7 @@ jobs:
     runs-on: windows-latest
     steps:
     - name: Checkout code
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
 
     - name: Set up Python
       uses: actions/setup-python@v4
@@ -21,7 +21,7 @@ jobs:
 
     - name: Install dependencies
       run: |
-        pip install -r requirements-build.txt
+        pip install pyinstaller opencv-python numpy pandas openpyxl
 
     - name: Build GUI version
       run: |
@@ -32,7 +32,7 @@ jobs:
         pyinstaller --name=delta_e_2000_evaluator_cli --console --onefile --clean --noconfirm delta_e_2000_evaluator.py
 
     - name: Upload artifacts
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: DeltaE00_Evaluator_Windows
         path: dist/*.exe
