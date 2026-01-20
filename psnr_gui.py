@@ -90,6 +90,8 @@ class PSNRGUI:
         self.test_video_entry.grid(row=0, column=1, padx=5, pady=5, sticky=(tk.W, tk.E))
         ttk.Button(files_frame, text="浏览...",
                   command=self._select_test_video).grid(row=0, column=2, padx=5, pady=5)
+        self.test_info_label = ttk.Label(files_frame, text="帧数: 0", font=('Arial', 9), foreground='gray')
+        self.test_info_label.grid(row=0, column=1, sticky=tk.E, padx=(5, 0))
 
         # 参考视频
         ttk.Label(files_frame, text="参考视频:").grid(row=1, column=0, sticky=tk.W, pady=5)
@@ -97,6 +99,8 @@ class PSNRGUI:
         self.ref_video_entry.grid(row=1, column=1, padx=5, pady=5, sticky=(tk.W, tk.E))
         ttk.Button(files_frame, text="浏览...",
                   command=self._select_reference_video).grid(row=1, column=2, padx=5, pady=5)
+        self.ref_info_label = ttk.Label(files_frame, text="帧数: 0", font=('Arial', 9), foreground='gray')
+        self.ref_info_label.grid(row=1, column=1, sticky=tk.E, padx=(5, 0))
 
         # ============ 选项区域 ============
         options_frame = ttk.LabelFrame(main_frame, text="评估选项", padding="10")
@@ -262,6 +266,8 @@ class PSNRGUI:
             self.test_video_entry.delete(0, tk.END)
             self.test_video_entry.insert(0, filename)
             self._log(f"已选择待评测视频: {Path(filename).name}", 'INFO')
+            # 获取并显示视频帧数
+            self._update_video_info(filename, 'test')
 
     def _select_reference_video(self):
         """选择参考视频"""
@@ -278,6 +284,39 @@ class PSNRGUI:
             self.ref_video_entry.delete(0, tk.END)
             self.ref_video_entry.insert(0, filename)
             self._log(f"已选择参考视频: {Path(filename).name}", 'INFO')
+            # 获取并显示视频帧数
+            self._update_video_info(filename, 'ref')
+
+    def _update_video_info(self, video_path: str, video_type: str):
+        """获取并显示视频信息"""
+        try:
+            import cv2
+            cap = cv2.VideoCapture(video_path)
+            if cap.isOpened():
+                frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+                fps = cap.get(cv2.CAP_PROP_FPS)
+                width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                duration = frame_count / fps if fps > 0 else 0
+
+                info_text = f"帧数: {frame_count} | {width}x{height} | {duration:.1f}s | {fps:.1f}fps"
+
+                if video_type == 'test':
+                    self.test_info_label.config(text=info_text)
+                else:
+                    self.ref_info_label.config(text=info_text)
+
+                cap.release()
+            else:
+                if video_type == 'test':
+                    self.test_info_label.config(text="无法读取视频信息")
+                else:
+                    self.ref_info_label.config(text="无法读取视频信息")
+        except Exception as e:
+            if video_type == 'test':
+                self.test_info_label.config(text="读取失败")
+            else:
+                self.ref_info_label.config(text="读取失败")
 
     def _select_output_dir(self):
         """选择输出目录"""
