@@ -126,6 +126,11 @@ class PSNRGUI:
                  font=('Arial', 8),
                  foreground='gray').grid(row=2, column=0, columnspan=3, sticky=tk.W, padx=5)
 
+        # 缩略图选项
+        self.include_frames_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(options_frame, text="在Excel中包含帧缩略图",
+                     variable=self.include_frames_var).grid(row=3, column=0, sticky=tk.W, pady=5)
+
         # ============ 性能优化设置 ============
         performance_frame = ttk.LabelFrame(main_frame, text="性能优化（速度 vs 精度）", padding="10")
         performance_frame.grid(row=3, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
@@ -377,13 +382,17 @@ class PSNRGUI:
 
             self._log(f"优化设置: 采样间隔={frame_interval}, 缩放={scale_factor}, 线程数={num_threads}, 输出阈值={output_threshold}", 'INFO')
 
+            # 获取缩略图选项
+            include_frames = self.include_frames_var.get()
+
             # 创建评估器
             self.evaluator = VideoEvaluator(
                 output_dir=str(self.output_dir),
                 frame_interval=frame_interval,
                 scale_factor=scale_factor,
                 num_threads=num_threads,
-                output_threshold=output_threshold
+                output_threshold=output_threshold,
+                include_frames=include_frames
             )
 
             # 执行评估，传入进度回调函数

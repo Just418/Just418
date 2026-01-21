@@ -17,6 +17,10 @@ from typing import Dict, Any
 import logging
 from datetime import datetime
 import argparse
+import io
+from PIL import Image
+import openpyxl
+from openpyxl.drawing.image import Image as XLImage
 
 # 配置日志
 logging.basicConfig(
@@ -72,7 +76,9 @@ class VideoEvaluator:
                  frame_interval: int = 1,
                  scale_factor: float = 1.0,
                  num_threads: int = 1,
-                 output_threshold: float = 0.0):
+                 output_threshold: float = 0.0,
+                 include_frames: bool = True,
+                 thumbnail_size: int = 120):
         """
         初始化视频评估器
 
@@ -83,6 +89,8 @@ class VideoEvaluator:
             num_threads: 线程数（1=单线程，>1=多线程，暂未实现）
             output_threshold: 输出阈值（平均PSNR值小于此值时才输出文件）
                             PSNR值越大质量越好，建议: 0.0=全部输出, 30.0=输出有问题视频, 25.0=仅输出严重问题
+            include_frames: 是否在Excel中包含帧缩略图
+            thumbnail_size: 缩略图大小（像素）
         """
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -92,6 +100,8 @@ class VideoEvaluator:
         self.scale_factor = scale_factor
         self.num_threads = num_threads
         self.output_threshold = output_threshold
+        self.include_frames = include_frames
+        self.thumbnail_size = thumbnail_size
 
         logger.info(f"视频评估器初始化完成，输出目录: {self.output_dir}")
 
@@ -120,6 +130,33 @@ class VideoEvaluator:
 
         cap.release()
         return info
+
+    def frame_to_thumbnail(self, frame: np.ndarray, size: int = 120) -> bytes:
+        """
+        将帧转换为缩略图字节
+
+        参数:
+            frame: OpenCV 图像 (BGR)
+            size: 缩略图大小
+
+        返回:
+            bytes: PNG 格式的缩略图字节数据
+        """
+        # 调整大小
+        thumbnail = cv2.resize(frame, (size, size), interpolation=cv2.INTER_AREA)
+
+        # 转换为 RGB
+        thumbnail_rgb = cv2.cvtColor(thumbnail, cv2.COLOR_BGR2RGB)
+
+        # 转换为 PIL Image
+        pil_image = Image.fromarray(thumbnail_rgb)
+
+        # 保存为 PNG 字节
+        img_byte_arr = io.BytesIO()
+        pil_image.save(img_byte_arr, format='PNG')
+        img_byte_arr = img_byte_arr.getvalue()
+
+        return img_byte_arr
 
     def evaluate_videos(self, test_video_path: str, reference_video_path: str,
                         progress_callback=None) -> str:
@@ -207,12 +244,25 @@ class VideoEvaluator:
             # 计算时间戳
             timestamp = frame_idx / test_info['fps']
 
+            # 生成缩略图（如果需要）
+            test_thumbnail = None
+            ref_thumbnail = None
+            if self.include_frames:
+                test_thumbnail = self.frame_to_thumbnail(frame_test, self.thumbnail_size)
+                ref_thumbnail = self.frame_to_thumbnail(frame_ref, self.thumbnail_size)
+
             # 记录结果
-            results.append({
+            result = {
                 '时间(秒)': round(timestamp, 3),
                 '帧号': frame_idx + 1,
                 'PSNR值(dB)': round(psnr, 4) if psnr != float('inf') else float('inf')
-            })
+            }
+
+            if self.include_frames:
+                result['待评测帧'] = test_thumbnail
+                result['参考帧'] = ref_thumbnail
+
+            results.append(result)
 
             processed_count += 1
 
@@ -261,20 +311,79 @@ class VideoEvaluator:
         output_file = self.output_dir / f"PSNR_Evaluation_{test_name}_vs_{ref_name}_{timestamp_str}.xlsx"
 
         # 写入Excel文件
-        with pd.ExcelWriter(output_file, engine='openpyxl') as writer:
-            # 写入帧级结果
-            df.to_excel(writer, sheet_name='帧级评估结果', index=False)
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "帧级评估结果"
 
-            # 写入统计信息
-            stats_df = pd.DataFrame.from_dict(stats, orient='index', columns=['值'])
-            stats_df.to_excel(writer, sheet_name='统计信息')
+        # 写入表头
+        headers = list(df.columns)
+        for col_idx, header in enumerate(headers, 1):
+            cell = ws.cell(row=1, column=col_idx, value=header)
+            cell.font = openpyxl.styles.Font(bold=True)
 
-            # 写入视频信息
-            info_df = pd.DataFrame([
-                {'项目': '待评测视频', '文件名': Path(test_video_path).name, **test_info},
-                {'项目': '参考视频', '文件名': Path(reference_video_path).name, **ref_info}
-            ])
-            info_df.to_excel(writer, sheet_name='视频信息', index=False)
+        # 写入数据
+        for row_idx, row_data in enumerate(results, 2):
+            for col_idx, header in enumerate(headers, 1):
+                value = row_data[header]
+
+                # 如果是图片字节，先写入占位符
+                if isinstance(value, bytes):
+                    ws.cell(row=row_idx, column=col_idx, value="[图片]")
+                else:
+                    ws.cell(row=row_idx, column=col_idx, value=value)
+
+        # 调整列宽
+        ws.column_dimensions['A'].width = 12  # 时间(秒)
+        ws.column_dimensions['B'].width = 10  # 帧号
+        ws.column_dimensions['C'].width = 15  # PSNR值
+
+        if self.include_frames:
+            # 设置图片列的列宽和行高
+            ws.column_dimensions['D'].width = 15  # 待评测帧
+            ws.column_dimensions['E'].width = 15  # 参考帧
+
+            # 插入图片
+            for row_idx, row_data in enumerate(results, 2):
+                # 待评测帧
+                if '待评测帧' in row_data and row_data['待评测帧']:
+                    img = XLImage(io.BytesIO(row_data['待评测帧']))
+                    img.width = self.thumbnail_size
+                    img.height = self.thumbnail_size
+                    img.anchor = f'D{row_idx}'
+                    ws.add_image(img)
+                    ws.row_dimensions[row_idx].height = 100
+
+                # 参考帧
+                if '参考帧' in row_data and row_data['参考帧']:
+                    img = XLImage(io.BytesIO(row_data['参考帧']))
+                    img.width = self.thumbnail_size
+                    img.height = self.thumbnail_size
+                    img.anchor = f'E{row_idx}'
+                    ws.add_image(img)
+                    if ws.row_dimensions[row_idx].height < 100:
+                        ws.row_dimensions[row_idx].height = 100
+
+        # 写入统计信息工作表
+        ws_stats = wb.create_sheet("统计信息")
+        stats_df = pd.DataFrame.from_dict(stats, orient='index', columns=['值'])
+        for row_idx, (key, value) in enumerate(stats_df.iterrows(), 1):
+            ws_stats.cell(row=row_idx, column=1, value=key)
+            ws_stats.cell(row=row_idx, column=2, value=round(value, 4) if isinstance(value, float) else value)
+
+        # 写入视频信息工作表
+        ws_info = wb.create_sheet("视频信息")
+        info_data = [
+            {'项目': '待评测视频', '文件名': Path(test_video_path).name, **test_info},
+            {'项目': '参考视频', '文件名': Path(reference_video_path).name, **ref_info}
+        ]
+        info_df = pd.DataFrame(info_data)
+        for row_idx, (key, value) in enumerate(info_df.iterrows(), 1):
+            ws_info.cell(row=row_idx, column=1, value=key)
+            ws_info.cell(row=row_idx, column=2, value=value)
+            ws_info.cell(row=row_idx, column=3, value=info_df.iloc[row_idx-1].to_dict().get(key, ''))
+
+        # 保存文件
+        wb.save(output_file)
 
         logger.info(f"评估结果已保存到: {output_file}")
 
@@ -320,6 +429,8 @@ PSNR 值参考标准:
                        help='线程数 (默认: 1)')
     parser.add_argument('--threshold', type=float, default=0.0,
                        help='输出阈值，平均PSNR小于此值才输出文件 (默认: 0.0)')
+    parser.add_argument('--no-frames', action='store_true',
+                       help='不在Excel中包含帧缩略图')
 
     args = parser.parse_args()
 
@@ -329,7 +440,8 @@ PSNR 值参考标准:
             frame_interval=args.interval,
             scale_factor=args.scale,
             num_threads=args.threads,
-            output_threshold=args.threshold
+            output_threshold=args.threshold,
+            include_frames=not args.no_frames
         )
 
         result = evaluator.evaluate_videos(args.test, args.reference)
