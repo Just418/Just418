@@ -121,6 +121,21 @@ class DeltaE2000Calculator:
         else:
             self.device = None  # CPU模式不需要device
             logger.info("⚠ ΔE*00计算器使用CPU")
+            
+            # 尝试在运行时设置MKL线程数
+            try:
+                import mkl
+                mkl.set_num_threads(NUMPY_THREADS)
+                logger.info(f"✓ MKL线程数已设置为: {NUMPY_THREADS}")
+            except ImportError:
+                try:
+                    # 尝试使用numpy的线程API
+                    import numpy as np
+                    if hasattr(np, 'set_num_threads'):
+                        np.set_num_threads(NUMPY_THREADS)
+                        logger.info(f"✓ NumPy线程数已设置为: {NUMPY_THREADS}")
+                except Exception as e:
+                    logger.warning(f"⚠ 无法设置线程数: {e}")
     
     def rgb_to_lab(self, rgb: np.ndarray) -> np.ndarray:
         """
