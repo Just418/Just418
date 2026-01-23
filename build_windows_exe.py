@@ -19,10 +19,12 @@ def build_exe():
     print("开始打包Windows可执行文件...")
 
     # 打包GUI版本（带界面）
+    # 注意：使用--console打包后，双击exe时会显示CMD窗口
+    # 如果仍无CMD窗口，请尝试在CMD中运行exe，或查看dist目录下的.spec文件手动调整
     PyInstaller.__main__.run([
         str(gui_script),
         '--name=DeltaE00_Evaluator',
-        '--windowed',  # Windows GUI程序
+        '--console',  # 启用控制台窗口，双击exe时会显示CMD窗口
         '--onefile',  # 打包成单个exe文件
         '--icon=NONE',  # 如果有icon.ico可以指定
         '--clean',
@@ -34,6 +36,8 @@ def build_exe():
         '--hidden-import=openpyxl',
         '--collect-all=cv2',
         '--collect-all=numpy',
+        '--hidden-import=torch',  # PyTorch（GPU加速，可选）
+        '--collect-all=torch',
     ])
 
     print("\n" + "="*60)
@@ -66,6 +70,7 @@ def build_exe():
     print("\n所有打包任务完成！")
     print("\n使用说明:")
     print("  GUI版本: 双击 dist/DeltaE00_Evaluator.exe 运行")
+    print("    注意: 双击exe会自动打开控制台窗口，显示实时日志")
     print("  CLI版本: 在命令行执行:")
     print("    delta_e_2000_evaluator_cli.exe --test video1.mp4 --reference video2.mp4")
 
